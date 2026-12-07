@@ -1,0 +1,1420 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Medical History Card — interactive 3D product viewer</title>
+<meta name="description" content="Interactive 3D viewer for a wallet-size Medical History Card for exchange students, with its digital phone version. Fictional sample data only.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230f8a80'/%3E%3Cpath d='M13 7h6v6h6v6h-6v6h-6v-6H7v-6h6z' fill='%23fff'/%3E%3C/svg%3E">
+<!--
+  ============================================================================
+  MEDICAL HISTORY CARD — 3D PRODUCT VIEWER
+  ----------------------------------------------------------------------------
+  One self-contained file: HTML + CSS + JavaScript. No build step.
+  Three.js is loaded as an ES module from the jsDelivr CDN (see the importmap).
+
+  HOW TO RUN
+    1. In this folder run:   python3 -m http.server 8000
+    2. Open:                 http://localhost:8000
+    (ES modules do not load from file://, so a local web server is needed.
+     Any static host — GitHub Pages, Netlify — works the same way.)
+
+  All artwork (card faces, QR pattern, phone screen) is drawn in code on
+  <canvas> textures. All data is fictional sample data.
+  ============================================================================
+-->
+<style>
+  :root {
+    --teal: #0f8a80;
+    --teal-d: #0b5f59;
+    --teal-l: #e3f3f1;
+    --ink: #17302e;
+    --muted: #5d7471;
+    --panel: rgba(255, 255, 255, 0.86);
+    --shadow: 0 6px 24px rgba(20, 50, 48, 0.12), 0 1px 3px rgba(20, 50, 48, 0.08);
+    font-family: "Inter", "Segoe UI", system-ui, -apple-system, Roboto, "Helvetica Neue", Arial, sans-serif;
+    color: var(--ink);
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; height: 100%; overflow: hidden;
+    /* Soft studio backdrop: white centre fading to light grey */
+    background: radial-gradient(120% 95% at 50% 32%, #ffffff 0%, #f2f5f5 52%, #dbe2e3 100%);
+    -webkit-tap-highlight-color: transparent;
+  }
+  #viewer { position: fixed; inset: 0; }
+  #viewer canvas { display: block; touch-action: none; outline: none; }
+  #viewer canvas:focus-visible { box-shadow: inset 0 0 0 3px var(--teal); }
+
+  .sr-only {
+    position: absolute !important; width: 1px; height: 1px; padding: 0; margin: -1px;
+    overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+  }
+
+  /* ---------- Title (top left) ---------- */
+  .title {
+    position: fixed; top: max(18px, env(safe-area-inset-top)); left: max(20px, env(safe-area-inset-left));
+    pointer-events: none; max-width: calc(100vw - 110px);
+  }
+  .title h1 { margin: 0; font-size: clamp(19px, 2.1vw, 27px); font-weight: 750; letter-spacing: -0.015em; }
+  .title h1 span { color: var(--teal); }
+  .title p { margin: 4px 0 0; font-size: 13px; color: var(--muted); }
+
+  /* ---------- Collapsible help (top right) ---------- */
+  .help { position: fixed; top: max(14px, env(safe-area-inset-top)); right: max(14px, env(safe-area-inset-right)); z-index: 5; }
+  .help summary {
+    list-style: none; cursor: pointer; user-select: none;
+    display: inline-flex; align-items: center; gap: 6px; float: right;
+    background: var(--panel); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+    border-radius: 999px; padding: 9px 14px; font-size: 14px; font-weight: 650; box-shadow: var(--shadow);
+  }
+  .help summary::-webkit-details-marker { display: none; }
+  .help summary .q {
+    display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%;
+    background: var(--teal); color: #fff; font-size: 13px;
+  }
+  .help .help-body {
+    clear: both; margin-top: 8px; width: min(300px, calc(100vw - 28px));
+    background: var(--panel); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+    border-radius: 16px; padding: 12px 16px; box-shadow: var(--shadow); font-size: 13px; line-height: 1.45;
+  }
+  .help ul { margin: 0; padding-left: 18px; }
+  .help li { margin: 3px 0; }
+  .help kbd {
+    font: 600 11px/1 ui-monospace, SFMono-Regular, Menlo, monospace; background: #fff; border: 1px solid #cfdcda;
+    border-bottom-width: 2px; border-radius: 5px; padding: 2px 5px;
+  }
+  .help .note { margin: 8px 0 0; color: var(--muted); font-size: 12px; }
+
+  /* ---------- Control bar (bottom) ---------- */
+  .bar {
+    position: fixed; left: 0; right: 0; margin: 0 auto; width: fit-content; bottom: max(16px, env(safe-area-inset-bottom));
+    display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 4px;
+    padding: 6px; max-width: calc(100vw - 20px);
+    background: var(--panel); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+    border-radius: 999px; box-shadow: var(--shadow); z-index: 4;
+  }
+  .bar button, .bar select {
+    font: inherit; font-size: 14px; font-weight: 620; color: var(--ink);
+    border: 0; border-radius: 999px; min-height: 40px; padding: 9px 15px; cursor: pointer;
+    background: transparent; display: inline-flex; align-items: center; gap: 7px;
+    transition: background-color .15s, color .15s, transform .1s;
+  }
+  .bar button svg { width: 17px; height: 17px; flex: none; }
+  .bar button:hover:not(:disabled) { background: var(--teal-l); }
+  .bar button:active:not(:disabled) { transform: scale(0.97); }
+  .bar button:disabled { opacity: 0.45; cursor: default; }
+  .bar button.primary { background: var(--teal); color: #fff; }
+  .bar button.primary:hover:not(:disabled) { background: var(--teal-d); }
+  .bar button[aria-pressed="true"] { background: var(--teal-d); color: #fff; }
+  .bar .sel { position: relative; display: inline-flex; }
+  .bar select {
+    appearance: none; -webkit-appearance: none; padding-right: 32px; background: var(--teal-l);
+  }
+  .bar .sel::after {
+    content: ""; position: absolute; right: 13px; top: 50%; width: 7px; height: 7px; margin-top: -5px;
+    border-right: 2px solid var(--ink); border-bottom: 2px solid var(--ink); transform: rotate(45deg); pointer-events: none;
+  }
+  .divider { width: 1px; height: 24px; background: #d4e1df; margin: 0 2px; }
+
+  /* Visible focus for every control */
+  :focus-visible { outline: 3px solid var(--teal-d); outline-offset: 2px; }
+  .bar button:focus-visible, .bar select:focus-visible, .help summary:focus-visible {
+    outline: 3px solid var(--teal-d); outline-offset: 2px; box-shadow: 0 0 0 6px rgba(20, 163, 149, 0.22);
+  }
+
+  /* ---------- Floating section label ---------- */
+  .tip {
+    position: fixed; left: 0; top: 0; z-index: 3; pointer-events: none;
+    max-width: 270px; padding: 10px 13px; border-radius: 12px;
+    background: #fff; border: 1px solid #bfe3de; box-shadow: var(--shadow);
+    font-size: 13px; line-height: 1.4; opacity: 0; transition: opacity .15s;
+  }
+  .tip.show { opacity: 1; }
+  .tip strong { display: block; color: var(--teal-d); font-size: 13.5px; margin-bottom: 2px; }
+  .tip::after {
+    content: ""; position: absolute; left: var(--arrow, 50%); bottom: -6px; width: 10px; height: 10px; margin-left: -5px;
+    background: #fff; border-right: 1px solid #bfe3de; border-bottom: 1px solid #bfe3de; transform: rotate(45deg);
+  }
+
+  /* ---------- Exploded-view layer labels ---------- */
+  .xlabel {
+    position: fixed; left: 0; top: 0; z-index: 2; pointer-events: none; white-space: nowrap;
+    padding: 5px 10px 5px 10px; border-radius: 999px; background: rgba(255,255,255,.92);
+    box-shadow: var(--shadow); font-size: 12.5px; font-weight: 650; color: var(--ink); opacity: 0;
+  }
+  .xlabel small { font-weight: 500; color: var(--muted); margin-left: 4px; }
+  .xlabel::before {
+    content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%;
+    background: var(--teal); margin-right: 7px; vertical-align: 0;
+  }
+
+  /* ---------- Loader / error ---------- */
+  #loader {
+    position: fixed; inset: 0; display: grid; place-items: center; z-index: 10;
+    font-size: 15px; color: var(--muted); transition: opacity .4s;
+  }
+  #loader.hide { opacity: 0; pointer-events: none; }
+  #loader .spin {
+    width: 34px; height: 34px; margin: 0 auto 12px; border-radius: 50%;
+    border: 3px solid var(--teal-l); border-top-color: var(--teal); animation: spin 0.9s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  @media (max-width: 640px) {
+    .bar { border-radius: 22px; bottom: max(10px, env(safe-area-inset-bottom)); width: calc(100vw - 20px); }
+    .bar button, .bar select { font-size: 13px; padding: 8px 11px; min-height: 38px; }
+    .bar select { padding-right: 32px; }
+    .xlabel { font-size: 11.5px; padding: 4px 9px; }
+    .xlabel small { display: none; }
+    .bar .long { display: none; }
+    .divider { display: none; }
+    .title p { font-size: 12px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .tip, #loader { transition: none; }
+    #loader .spin { animation-duration: 3s; }
+  }
+</style>
+
+<!-- Three.js from CDN as ES modules -->
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+  }
+}
+</script>
+</head>
+<body>
+
+<div id="viewer"></div>
+
+<header class="title">
+  <h1>Medical History <span>Card</span></h1>
+  <p>Interactive 3D product viewer · fictional sample data</p>
+</header>
+
+<details class="help" id="help">
+  <summary aria-label="Show controls help"><span class="q" aria-hidden="true">?</span> Controls</summary>
+  <div class="help-body">
+    <ul>
+      <li><b>Drag</b> to rotate · <b>scroll / pinch</b> to zoom</li>
+      <li><b>Click / tap the card</b> to flip it</li>
+      <li><b>Hover / tap a section</b> to see what it is for</li>
+      <li><b>Tick boxes</b> on the back reply strip toggle</li>
+      <li><b>Phone buttons</b> (Update, Import) are clickable</li>
+      <li><kbd>←</kbd><kbd>→</kbd><kbd>↑</kbd><kbd>↓</kbd> rotate · <kbd>Space</kbd> flip</li>
+      <li><kbd>Q</kbd> scan QR · <kbd>E</kbd> exploded · <kbd>R</kbd> reset · <kbd>+</kbd><kbd>−</kbd> zoom</li>
+    </ul>
+    <p class="note">All names, medicines and the QR pattern are fictional. The QR code links nowhere.</p>
+  </div>
+</details>
+
+<nav class="bar" aria-label="Viewer controls">
+  <button id="btnFlip" type="button" aria-label="Flip card to back">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 0 1 15.5-6.2L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-15.5 6.2L3 16"/><path d="M3 21v-5h5"/></svg>
+    <span>Flip<span class="long"> card</span></span>
+  </button>
+  <button id="btnScan" type="button" class="primary">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3M4 12h16"/></svg>
+    Scan QR
+  </button>
+  <button id="btnExplode" type="button" aria-pressed="false">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 3 7.5 12 12l9-4.5z"/><path d="m3 12.5 9 4.5 9-4.5" opacity=".7"/><path d="m3 17 9 4.5 9-4.5" opacity=".45"/></svg>
+    <span>Exploded<span class="long"> view</span></span>
+  </button>
+  <span class="divider" aria-hidden="true"></span>
+  <label class="sel">
+    <span class="sr-only">Student-side language</span>
+    <select id="lang">
+      <option value="en">English</option>
+      <option value="tr">Türkçe</option>
+      <option value="es">Español</option>
+      <option value="de">Deutsch</option>
+      <option value="lt">Lietuvių</option>
+    </select>
+  </label>
+  <button id="btnReset" type="button">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
+    <span>Reset<span class="long"> view</span></span>
+  </button>
+</nav>
+
+<div id="tip" class="tip" role="tooltip" aria-hidden="true"><strong></strong><span></span></div>
+<div id="labels" aria-hidden="true"></div>
+
+<p id="scene-desc" class="sr-only">
+  A 3D scene on a soft grey studio background. In the centre floats a white wallet-size Medical History Card
+  with a thin teal edge. Its front, written in Turkish for a pharmacist, lists allergies (penicillin),
+  regular medicines by active ingredient and dose (levothyroxine 50 micrograms), a pregnancy yes/no box ticked "no",
+  and a QR code. The back repeats this in the student's language and has a pharmacist reply strip with five tick boxes:
+  product, dose, times a day, number of days, and see a doctor. Beside the card stands a smartphone that shows the
+  digital version of the card after scanning the QR code. All data is fictional sample data for "Sample Student".
+  Keyboard: arrow keys rotate the view, Space flips the card, Q scans the QR code, E toggles the exploded view,
+  R resets the view, plus and minus zoom.
+</p>
+<div id="live" class="sr-only" aria-live="polite"></div>
+
+<div id="loader" role="status"><div><div class="spin"></div><span id="loaderText">Loading 3D viewer…</span></div></div>
+<noscript><p style="position:fixed;inset:auto 0 50% 0;text-align:center">This 3D viewer needs JavaScript.</p></noscript>
+
+<!-- Fallback if the module (or the CDN) fails to load -->
+<script>
+  setTimeout(function () {
+    if (!window.__viewerReady) {
+      var t = document.getElementById('loaderText');
+      if (t) t.textContent = 'The 3D viewer could not start. Check your connection (Three.js loads from a CDN) and that WebGL is enabled.';
+      var s = document.querySelector('#loader .spin'); if (s) s.style.display = 'none';
+    }
+  }, 12000);
+</script>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+/* =============================================================================
+   1. CONSTANTS, PALETTE, TRANSLATIONS
+   ========================================================================== */
+
+// Card: 85.6 × 54 mm (ID-1). 1 scene unit = 25 mm.
+const CARD_W = 3.424, CARD_H = 2.16, CARD_T = 0.03, CARD_R = 0.127;
+const TEX_W = 1600, TEX_H = 1010;                       // card face canvas (same aspect)
+// Phone (generic, no brand)
+const PHONE_W = 1.5, PHONE_H = 3.05;
+const SCREEN_W = 1.38, SCREEN_H = 2.92, SCREEN_R = 0.15;
+const SCR_W = 720, SCR_H = Math.round(SCR_W * SCREEN_H / SCREEN_W);   // phone canvas px
+
+const TEAL = '#0f8a80', TEAL_D = '#0b5f59', TEAL_L = '#e3f3f1', INK = '#17302e', MUTED = '#5d7471', WARN = '#c2410c';
+const FONT = '"Inter", "Segoe UI", system-ui, -apple-system, Roboto, "Helvetica Neue", Arial, sans-serif';
+
+const REDUCED_MOTION = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const MOTION = REDUCED_MOTION ? 0.25 : 1;
+
+/** Student-facing strings. The card FRONT is always Turkish (pharmacist side). */
+const I18N = {
+  en: { title: 'Medical History Card', name: 'Name', allergies: 'Allergies', meds: 'Regular medicines',
+        ingredient: 'Active ingredient', dose: 'Dose', pregnancy: 'Pregnancy', yes: 'Yes', no: 'No',
+        penicillin: 'Penicillin', levo: 'Levothyroxine', appTitle: 'My medical card', update: 'Update',
+        import: 'Import from health record (optional)', importing: 'Connecting to health record…',
+        importDone: 'Demo only — nothing was imported', updated: 'Card updated', lastUpdated: 'Last updated',
+        justNow: 'just now', sample: 'Sample data — not a real person', scanHint: 'Scan the QR code on your card',
+        langName: 'English' },
+  tr: { title: 'Sağlık Geçmişi Kartı', name: 'Ad Soyad', allergies: 'Alerjiler', meds: 'Düzenli kullanılan ilaçlar',
+        ingredient: 'Etken madde', dose: 'Doz', pregnancy: 'Hamilelik', yes: 'Evet', no: 'Hayır',
+        penicillin: 'Penisilin', levo: 'Levotiroksin', appTitle: 'Sağlık kartım', update: 'Güncelle',
+        import: 'Sağlık kaydından içe aktar (isteğe bağlı)', importing: 'Sağlık kaydına bağlanılıyor…',
+        importDone: 'Yalnızca demo — hiçbir şey aktarılmadı', updated: 'Kart güncellendi', lastUpdated: 'Güncellendi',
+        justNow: 'az önce', sample: 'Örnek veri — gerçek kişi değildir', scanHint: 'Kartınızdaki QR kodunu tarayın',
+        langName: 'Turkish' },
+  es: { title: 'Tarjeta de historial médico', name: 'Nombre', allergies: 'Alergias', meds: 'Medicamentos habituales',
+        ingredient: 'Principio activo', dose: 'Dosis', pregnancy: 'Embarazo', yes: 'Sí', no: 'No',
+        penicillin: 'Penicilina', levo: 'Levotiroxina', appTitle: 'Mi tarjeta médica', update: 'Actualizar',
+        import: 'Importar del historial de salud (opcional)', importing: 'Conectando con el historial…',
+        importDone: 'Solo demostración — no se importó nada', updated: 'Tarjeta actualizada', lastUpdated: 'Actualizado',
+        justNow: 'ahora mismo', sample: 'Datos de ejemplo — no es una persona real', scanHint: 'Escanea el código QR de tu tarjeta',
+        langName: 'Spanish' },
+  de: { title: 'Karte zur Krankengeschichte', name: 'Name', allergies: 'Allergien', meds: 'Regelmäßige Medikamente',
+        ingredient: 'Wirkstoff', dose: 'Dosis', pregnancy: 'Schwangerschaft', yes: 'Ja', no: 'Nein',
+        penicillin: 'Penicillin', levo: 'Levothyroxin', appTitle: 'Meine Gesundheitskarte', update: 'Aktualisieren',
+        import: 'Aus Gesundheitsakte importieren (optional)', importing: 'Verbindung zur Gesundheitsakte…',
+        importDone: 'Nur Demo — nichts importiert', updated: 'Karte aktualisiert', lastUpdated: 'Aktualisiert',
+        justNow: 'gerade eben', sample: 'Beispieldaten — keine echte Person', scanHint: 'QR-Code auf der Karte scannen',
+        langName: 'German' },
+  lt: { title: 'Sveikatos istorijos kortelė', name: 'Vardas', allergies: 'Alergijos', meds: 'Reguliariai vartojami vaistai',
+        ingredient: 'Veiklioji medžiaga', dose: 'Dozė', pregnancy: 'Nėštumas', yes: 'Taip', no: 'Ne',
+        penicillin: 'Penicilinas', levo: 'Levotiroksinas', appTitle: 'Mano medicininė kortelė', update: 'Atnaujinti',
+        import: 'Importuoti iš sveikatos įrašų (neprivaloma)', importing: 'Jungiamasi prie sveikatos įrašų…',
+        importDone: 'Tik demonstracija — niekas neimportuota', updated: 'Kortelė atnaujinta', lastUpdated: 'Atnaujinta',
+        justNow: 'ką tik', sample: 'Pavyzdiniai duomenys — ne tikras asmuo', scanHint: 'Nuskaitykite kortelės QR kodą',
+        langName: 'Lithuanian' },
+};
+const LANG_ORDER = ['en', 'es', 'de', 'lt', 'tr'];   // order of the on-card chips
+
+/** Floating explanations for each hoverable section. */
+const TIPS = {
+  'front.title':     ['Card title (Turkish)', 'Tells the pharmacist at a glance that this is a medical summary written for them, in their own language.'],
+  'front.name':      ['Card holder', 'Links the card to the person at the counter. This demo uses the fictional name “Sample Student”.'],
+  'front.allergies': ['Alerjiler · Allergies', 'The most important safety line. A penicillin allergy means the pharmacist must avoid penicillin-type antibiotics such as amoxicillin.'],
+  'front.meds':      ['Düzenli kullanılan ilaçlar · Regular medicines', 'Written as active ingredient + dose, not brand name, because brand names differ between countries. Lets the pharmacist check for interactions.'],
+  'front.pregnancy': ['Hamilelik · Pregnancy', 'Many medicines are unsafe in pregnancy. Yes/no boxes avoid a difficult conversation in a foreign language.'],
+  'front.qr':        ['QR code', 'Opens the digital version of the card on a phone, where it can be kept up to date. This demo pattern links nowhere.'],
+  'front.note':      ['Reply prompt', 'Asks the pharmacist to answer with the tick boxes on the back, so no shared language is needed.'],
+  'back.title':      ['Student side', 'The same information in the student’s own language, so they can check exactly what the pharmacist is reading.'],
+  'back.lang':       ['Language switcher', 'Switch the student-side text between English, Spanish, German, Lithuanian and Turkish. Click a code to change it.'],
+  'back.name':       ['Card holder', 'Fictional sample name used in this demo.'],
+  'back.allergies':  ['Allergies', 'Mirrors the Turkish front so the student can confirm the allergy is listed correctly.'],
+  'back.meds':       ['Regular medicines', 'Same active ingredient and dose as the front, translated for the student.'],
+  'back.pregnancy':  ['Pregnancy', 'Same yes/no answer as the front, in the student’s language.'],
+  'back.reply':      ['Pharmacist reply strip', 'The pharmacist ticks what they explained — product, dose, times a day, number of days, or “see a doctor”. Click the boxes to try it.'],
+  'phone.update':    ['Update', 'Saves changes to the digital card. In this demo it only shows a confirmation.'],
+  'phone.import':    ['Import from health record (optional)', 'Mock only: plays a loading animation. No data is requested or sent anywhere.'],
+};
+
+/* Hoverable regions on the card faces, in canvas pixels [x, y, w, h]. */
+const FRONT_REGIONS = [
+  { id: 'front.title',     rect: [14, 14, 1572, 146] },
+  { id: 'front.name',      rect: [50, 186, 1080, 94] },
+  { id: 'front.allergies', rect: [50, 292, 1080, 160] },
+  { id: 'front.meds',      rect: [50, 464, 1080, 296] },
+  { id: 'front.pregnancy', rect: [50, 772, 1080, 150] },
+  { id: 'front.qr',        rect: [1150, 186, 400, 500] },
+  { id: 'front.note',      rect: [1150, 700, 400, 222] },
+];
+const BACK_REGIONS = [
+  { id: 'back.lang',      rect: [1036, 20, 516, 80] },
+  { id: 'back.title',     rect: [14, 14, 1010, 108] },
+  { id: 'back.name',      rect: [50, 134, 1500, 64] },
+  { id: 'back.allergies', rect: [50, 206, 1500, 100] },
+  { id: 'back.meds',      rect: [50, 314, 1500, 130] },
+  { id: 'back.pregnancy', rect: [50, 452, 1500, 100] },
+  { id: 'back.reply',     rect: [14, 580, 1572, 416] },
+];
+const CHIP = (i) => [1048 + i * 100, 32, 88, 56];                 // language chips on card back
+const TICK_COL = 296;
+const TICK = (i) => [60 + i * TICK_COL, 690, TICK_COL - 8, 290];   // whole clickable tick item
+const TICK_ITEMS = [['Ürün', 'product'], ['Doz', 'dose'], ['Günde kaç kez', 'times a day'], ['Kaç gün', 'how many days'], ['Doktora başvurun', 'see a doctor']];
+const PHONE_BTNS = [
+  { id: 'phone.update', rect: [40, 1110, 640, 112] },
+  { id: 'phone.import', rect: [40, 1246, 640, 112] },
+];
+// Where the QR mesh sits on the front texture (px) → used for mesh placement and the scan pose.
+const QR_PX = { cx: 1350, cy: 382, size: 356 };
+const pxToCard = (px, py) => [(px / TEX_W - 0.5) * CARD_W, (0.5 - py / TEX_H) * CARD_H];
+
+/* =============================================================================
+   2. APP STATE + TINY TWEEN ENGINE
+   ========================================================================== */
+const state = {
+  lang: 'en', flipped: false, exploded: false, busy: false,
+  ticks: [false, true, false, false, false],                      // one ticked so the strip reads as "in use"
+  hover: null,
+  phone: { mode: 'home', scanT: 0, flash: 0, reveal: 1, importing: false, importP: 0, importDone: false,
+           updatedFlash: 0, updatePulse: 0, updatedOnce: false },
+};
+const anim = { flip: 0, explode: 0, phone: 0 };           // 0..1 animated values read in the render loop
+const tickAnim = state.ticks.map(t => (t ? 1 : 0));
+
+const ease = {
+  linear: p => p,
+  inOutCubic: p => (p < 0.5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2),
+  outCubic: p => 1 - Math.pow(1 - p, 3),
+  outBack: p => { const c = 1.6; return 1 + (c + 1) * Math.pow(p - 1, 3) + c * Math.pow(p - 1, 2); },
+};
+const tweens = new Set();
+/** Animate obj[key] to `to` over `dur` seconds. Replaces any running tween on the same property. */
+function tween(obj, key, to, dur, easing = ease.inOutCubic, onUpdate) {
+  for (const t of tweens) if (t.obj === obj && t.key === key) { tweens.delete(t); t.resolve(); }
+  return new Promise(resolve => {
+    tweens.add({ obj, key, from: obj[key], to, dur: Math.max(1, dur * 1000), start: performance.now(), easing, onUpdate, resolve });
+  });
+}
+function updateTweens(now) {
+  for (const t of tweens) {
+    const p = Math.min(1, (now - t.start) / t.dur);
+    t.obj[t.key] = t.from + (t.to - t.from) * t.easing(p);
+    if (t.onUpdate) t.onUpdate(t.obj[t.key]);
+    if (p >= 1) { tweens.delete(t); t.resolve(); }
+  }
+}
+const wait = ms => new Promise(r => setTimeout(r, ms));
+
+/* =============================================================================
+   3. CANVAS DRAWING HELPERS (all artwork is generated here)
+   ========================================================================== */
+function makeCanvas(w, h) { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; }
+function setFont(x, size, weight = 400) { x.font = `${weight} ${size}px ${FONT}`; }
+/** Draw text, shrinking the font until it fits maxW. Returns the drawn width. */
+function txt(x, s, px, py, { size = 28, weight = 400, color = INK, align = 'left', maxW = 0, base = 'alphabetic' } = {}) {
+  let sz = size; setFont(x, sz, weight);
+  if (maxW) while (x.measureText(s).width > maxW && sz > 10) setFont(x, --sz, weight);
+  x.fillStyle = color; x.textAlign = align; x.textBaseline = base; x.fillText(s, px, py);
+  return x.measureText(s).width;
+}
+/** Word-wrap text; returns the y after the last line. */
+function wrapTxt(x, s, px, py, maxW, lineH, opts) {
+  setFont(x, opts.size, opts.weight || 400);
+  let line = '';
+  for (const word of s.split(' ')) {
+    const test = line ? line + ' ' + word : word;
+    if (x.measureText(test).width > maxW && line) { txt(x, line, px, py, opts); line = word; py += lineH; }
+    else line = test;
+  }
+  if (line) { txt(x, line, px, py, opts); py += lineH; }
+  return py;
+}
+function rrect(x, X, Y, W, H, r) {
+  r = Math.min(r, W / 2, H / 2);
+  x.beginPath(); x.moveTo(X + r, Y);
+  x.arcTo(X + W, Y, X + W, Y + H, r); x.arcTo(X + W, Y + H, X, Y + H, r);
+  x.arcTo(X, Y + H, X, Y, r); x.arcTo(X, Y, X + W, Y, r); x.closePath();
+}
+function drawCheck(x, X, Y, S, p, color = TEAL_D, width = 0.13) {
+  if (p <= 0) return;
+  const pts = [[0.2, 0.53], [0.42, 0.74], [0.82, 0.28]].map(([u, v]) => [X + u * S, Y + v * S]);
+  const l1 = Math.hypot(pts[1][0] - pts[0][0], pts[1][1] - pts[0][1]);
+  const l2 = Math.hypot(pts[2][0] - pts[1][0], pts[2][1] - pts[1][1]);
+  let d = Math.min(1, p) * (l1 + l2);
+  x.save(); x.strokeStyle = color; x.lineWidth = S * width; x.lineCap = 'round'; x.lineJoin = 'round';
+  x.beginPath(); x.moveTo(...pts[0]);
+  const a = Math.min(d, l1) / l1; x.lineTo(pts[0][0] + (pts[1][0] - pts[0][0]) * a, pts[0][1] + (pts[1][1] - pts[0][1]) * a);
+  if (d > l1) { const b = (d - l1) / l2; x.lineTo(pts[1][0] + (pts[2][0] - pts[1][0]) * b, pts[1][1] + (pts[2][1] - pts[1][1]) * b); }
+  x.stroke(); x.restore();
+}
+function checkbox(x, X, Y, S, p, stroke = TEAL) {
+  // p: 0 = empty, 1 = fully ticked (animated in between). A small "pop" scale while animating.
+  const pop = 1 + 0.12 * Math.sin(Math.min(1, Math.max(0, p)) * Math.PI);
+  const s = S * pop, o = (s - S) / 2;
+  rrect(x, X - o, Y - o, s, s, s * 0.2);
+  x.fillStyle = p > 0.01 ? '#d5efeb' : '#fff'; x.fill();
+  x.lineWidth = Math.max(2.5, S * 0.06); x.strokeStyle = stroke; x.stroke();
+  drawCheck(x, X - o, Y - o, s, p);
+}
+function warnIcon(x, X, Y, S) {
+  x.save(); x.beginPath(); x.moveTo(X + S / 2, Y); x.lineTo(X + S, Y + S * 0.9); x.lineTo(X, Y + S * 0.9); x.closePath();
+  x.fillStyle = WARN; x.lineJoin = 'round'; x.lineWidth = S * 0.12; x.strokeStyle = WARN; x.fill(); x.stroke();
+  txt(x, '!', X + S / 2, Y + S * 0.8, { size: S * 0.62, weight: 800, color: '#fff', align: 'center' }); x.restore();
+}
+function crossIcon(x, cx, cy, s, fg, bg) {
+  x.beginPath(); x.arc(cx, cy, s, 0, Math.PI * 2); x.fillStyle = bg; x.fill();
+  const a = s * 0.28, b = s * 0.62; x.fillStyle = fg;
+  x.fillRect(cx - a, cy - b, a * 2, b * 2); x.fillRect(cx - b, cy - a, b * 2, a * 2);
+}
+function sectionBox(x, [X, Y, W, H]) {
+  rrect(x, X, Y, W, H, 20); x.fillStyle = '#f1f7f6'; x.fill();
+  rrect(x, X, Y + 16, 8, H - 32, 4); x.fillStyle = TEAL; x.fill();
+}
+/** Seeded PRNG so the fake QR pattern is identical on every load. */
+function mulberry32(a) { return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+
+/* ---------- QR placeholder: QR-like pattern with finder + timing marks; encodes nothing ---------- */
+function makeQRCanvas() {
+  const N = 25, Q = 2, PX = 20, c = makeCanvas((N + 2 * Q) * PX, (N + 2 * Q) * PX), x = c.getContext('2d');
+  const grid = Array.from({ length: N }, () => Array(N).fill(null)), rnd = mulberry32(20261207);
+  const finder = (r0, c0) => {
+    for (let r = -1; r <= 7; r++) for (let k = -1; k <= 7; k++) {
+      const R = r0 + r, C = c0 + k; if (R < 0 || C < 0 || R >= N || C >= N) continue;
+      const inside = r >= 0 && r <= 6 && k >= 0 && k <= 6;
+      grid[R][C] = inside && (r === 0 || r === 6 || k === 0 || k === 6 || (r >= 2 && r <= 4 && k >= 2 && k <= 4));
+    }
+  };
+  finder(0, 0); finder(0, N - 7); finder(N - 7, 0);
+  for (let i = 8; i < N - 8; i++) { grid[6][i] = i % 2 === 0; grid[i][6] = i % 2 === 0; }
+  for (let r = -2; r <= 2; r++) for (let k = -2; k <= 2; k++) grid[18 + r][18 + k] = Math.max(Math.abs(r), Math.abs(k)) !== 1;
+  x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.fillStyle = '#10302d';
+  for (let r = 0; r < N; r++) for (let k = 0; k < N; k++) {
+    if (grid[r][k] === null) grid[r][k] = rnd() < 0.48;
+    if (grid[r][k]) x.fillRect((k + Q) * PX, (r + Q) * PX, PX, PX);
+  }
+  return c;
+}
+
+/* ---------- Card FRONT: pharmacist side, Turkish ---------- */
+function drawFront(c) {
+  const x = c.getContext('2d');
+  x.fillStyle = '#fbfcfb'; x.fillRect(0, 0, TEX_W, TEX_H);
+  // Header band
+  const g = x.createLinearGradient(0, 0, TEX_W, 0); g.addColorStop(0, '#0b6f68'); g.addColorStop(1, '#16a596');
+  x.fillStyle = g; x.fillRect(0, 0, TEX_W, 170);
+  x.globalAlpha = 0.08; x.fillStyle = '#fff';
+  for (let i = 0; i < 6; i++) { x.beginPath(); x.arc(1250 + i * 70, 170, 160 - i * 18, Math.PI, 0); x.fill(); }
+  x.globalAlpha = 1;
+  crossIcon(x, 1486, 86, 50, TEAL, '#fff');
+  txt(x, 'Sağlık Geçmişi Kartı', 64, 92, { size: 66, weight: 800, color: '#fff', maxW: 1300 });
+  txt(x, 'Medical History Card  ·  Eczacı için bilgi / Information for the pharmacist', 66, 140, { size: 28, weight: 500, color: 'rgba(255,255,255,.88)', maxW: 1300 });
+
+  // Name
+  txt(x, 'Ad Soyad · Name', 68, 222, { size: 24, weight: 600, color: MUTED });
+  txt(x, 'Sample Student', 68, 266, { size: 42, weight: 750 });
+
+  // Allergies
+  sectionBox(x, [50, 292, 1080, 160]);
+  let w = txt(x, 'Alerjiler', 86, 340, { size: 34, weight: 750, color: TEAL_D });
+  txt(x, '· Allergies', 86 + w + 12, 340, { size: 25, color: MUTED });
+  warnIcon(x, 86, 364, 52);
+  w = txt(x, 'Penisilin', 156, 412, { size: 50, weight: 800 });
+  txt(x, '(penicillin)', 156 + w + 14, 410, { size: 27, color: MUTED });
+
+  // Regular medicines
+  sectionBox(x, [50, 464, 1080, 296]);
+  w = txt(x, 'Düzenli kullanılan ilaçlar', 86, 512, { size: 34, weight: 750, color: TEAL_D });
+  txt(x, '· Regular medicines', 86 + w + 12, 512, { size: 25, color: MUTED });
+  txt(x, 'Etken madde', 86, 562, { size: 27, weight: 700 });
+  txt(x, 'Active ingredient', 86, 592, { size: 22, color: MUTED });
+  txt(x, 'Doz', 760, 562, { size: 27, weight: 700 });
+  txt(x, 'Dose', 760, 592, { size: 22, color: MUTED });
+  x.fillStyle = '#cfe2df'; x.fillRect(86, 610, 1010, 3);
+  w = txt(x, 'Levotiroksin', 86, 668, { size: 44, weight: 800 });
+  txt(x, '(levothyroxine)', 86 + w + 12, 666, { size: 24, color: MUTED });
+  txt(x, '50 mcg', 760, 668, { size: 44, weight: 800 });
+  x.setLineDash([8, 10]); x.strokeStyle = '#cfe2df'; x.lineWidth = 3;
+  x.beginPath(); x.moveTo(86, 725); x.lineTo(700, 725); x.moveTo(760, 725); x.lineTo(1096, 725); x.stroke(); x.setLineDash([]);
+
+  // Pregnancy
+  sectionBox(x, [50, 772, 1080, 150]);
+  w = txt(x, 'Hamilelik', 86, 820, { size: 34, weight: 750, color: TEAL_D });
+  txt(x, '· Pregnancy', 86 + w + 12, 820, { size: 25, color: MUTED });
+  checkbox(x, 86, 846, 50, 0);
+  w = txt(x, 'Evet', 152, 886, { size: 36, weight: 700 }); txt(x, '(Yes)', 152 + w + 10, 886, { size: 24, color: MUTED });
+  checkbox(x, 420, 846, 50, 1);
+  w = txt(x, 'Hayır', 486, 886, { size: 36, weight: 700 }); txt(x, '(No)', 486 + w + 10, 886, { size: 24, color: MUTED });
+
+  // QR frame (the QR itself is a separate 3D layer on top)
+  rrect(x, 1160, 192, 380, 380, 26); x.fillStyle = '#fff'; x.fill(); x.lineWidth = 3; x.strokeStyle = '#bfdcd8'; x.stroke();
+  txt(x, 'Dijital kart için tarayın', 1350, 622, { size: 28, weight: 700, align: 'center', maxW: 380 });
+  txt(x, 'Scan for the digital card', 1350, 658, { size: 23, color: MUTED, align: 'center', maxW: 380 });
+
+  // Reply prompt
+  rrect(x, 1150, 700, 400, 222, 20); x.fillStyle = TEAL_L; x.fill();
+  // little "turn over" arrow
+  x.save(); x.strokeStyle = TEAL; x.lineWidth = 6; x.lineCap = 'round';
+  x.beginPath(); x.arc(1206, 758, 22, Math.PI * 0.9, Math.PI * 2.25); x.stroke();
+  x.beginPath(); x.moveTo(1222, 772); x.lineTo(1228, 790); x.lineTo(1210, 790); x.stroke(); x.restore();
+  let y = wrapTxt(x, 'Lütfen yanıtınızı arka yüzde işaretleyin.', 1244, 752, 285, 34, { size: 27, weight: 700, color: TEAL_D });
+  wrapTxt(x, 'Please tick your reply on the back of this card.', 1176, Math.max(y + 12, 836), 350, 30, { size: 23, color: MUTED });
+
+  // Footer
+  x.fillStyle = '#e2ecea'; x.fillRect(50, 944, 1500, 2);
+  txt(x, 'ÖRNEK VERİ — gerçek kişi değildir   ·   SAMPLE DATA — not a real person', TEX_W / 2, 984, { size: 22, weight: 600, color: '#8aa09d', align: 'center' });
+}
+
+/* ---------- Card BACK: student side (selected language) + pharmacist reply strip ---------- */
+function drawBack(c) {
+  const x = c.getContext('2d'), L = I18N[state.lang];
+  x.fillStyle = '#fbfcfb'; x.fillRect(0, 0, TEX_W, TEX_H);
+
+  // Title band + language chips
+  x.fillStyle = TEAL_L; x.fillRect(0, 0, TEX_W, 124);
+  crossIcon(x, 92, 64, 30, '#fff', TEAL);
+  txt(x, L.title, 140, 82, { size: 48, weight: 800, color: TEAL_D, maxW: 880 });
+  LANG_ORDER.forEach((code, i) => {
+    const [X, Y, W, H] = CHIP(i), active = code === state.lang;
+    rrect(x, X, Y, W, H, H / 2); x.fillStyle = active ? TEAL : '#fff'; x.fill();
+    x.lineWidth = 3; x.strokeStyle = TEAL; x.stroke();
+    txt(x, code.toUpperCase(), X + W / 2, Y + H / 2 + 10, { size: 27, weight: 750, color: active ? '#fff' : TEAL_D, align: 'center' });
+  });
+
+  // Name
+  let w = txt(x, L.name + ':', 64, 178, { size: 28, color: MUTED });
+  txt(x, 'Sample Student', 64 + w + 12, 180, { size: 36, weight: 750 });
+
+  const row = (y) => { x.fillStyle = '#e3eceb'; x.fillRect(60, y, 1480, 2); };
+  row(204);
+  // Allergies
+  txt(x, L.allergies, 64, 268, { size: 32, weight: 750, color: TEAL_D, maxW: 420 });
+  warnIcon(x, 520, 228, 46);
+  txt(x, L.penicillin, 584, 270, { size: 42, weight: 800, maxW: 900 });
+  row(310);
+  // Medicines
+  wrapTxt(x, L.meds, 64, 370, 420, 36, { size: 30, weight: 750, color: TEAL_D });
+  txt(x, L.ingredient, 520, 352, { size: 24, color: MUTED, maxW: 520 });
+  txt(x, L.levo, 520, 404, { size: 40, weight: 800, maxW: 520 });
+  txt(x, L.dose, 1100, 352, { size: 24, color: MUTED });
+  txt(x, '50 mcg', 1100, 404, { size: 40, weight: 800 });
+  row(448);
+  // Pregnancy
+  txt(x, L.pregnancy, 64, 512, { size: 32, weight: 750, color: TEAL_D, maxW: 420 });
+  checkbox(x, 520, 476, 46, 0);
+  txt(x, L.yes, 582, 512, { size: 34, weight: 700 });
+  checkbox(x, 820, 476, 46, 1);
+  txt(x, L.no, 882, 512, { size: 34, weight: 700 });
+
+  // Reply strip
+  x.fillStyle = '#e6f4f2'; x.fillRect(0, 574, TEX_W, TEX_H - 574);
+  x.setLineDash([14, 10]); x.strokeStyle = TEAL; x.lineWidth = 3;
+  x.beginPath(); x.moveTo(0, 576); x.lineTo(TEX_W, 576); x.stroke(); x.setLineDash([]);
+  w = txt(x, 'Eczacı yanıtı', 64, 632, { size: 38, weight: 800, color: TEAL_D });
+  txt(x, 'Pharmacist reply — please tick', 64 + w + 18, 632, { size: 25, color: MUTED });
+  TICK_ITEMS.forEach(([tr, en], i) => {
+    const [X] = TICK(i), warn = i === 4;
+    checkbox(x, X + 14, 676, 66, tickAnim[i], warn ? WARN : TEAL);
+    txt(x, tr, X + 14, 800, { size: 31, weight: 750, maxW: TICK_COL - 34, color: warn ? WARN : INK });
+    txt(x, en, X + 14, 836, { size: 23, color: MUTED, maxW: TICK_COL - 34 });
+    x.setLineDash([4, 8]); x.strokeStyle = '#9fc4bf'; x.lineWidth = 3;
+    x.beginPath(); x.moveTo(X + 14, 912); x.lineTo(X + TICK_COL - 36, 912); x.stroke(); x.setLineDash([]);
+  });
+  txt(x, L.sample, TEX_W - 64, 974, { size: 21, weight: 600, color: '#8aa09d', align: 'right', maxW: 900 });
+}
+
+/* ---------- Phone screen: home / scanning viewfinder / digital card ---------- */
+function drawPhone(c, now, qrCanvas) {
+  const x = c.getContext('2d'), L = I18N[state.lang], P = state.phone, W = SCR_W, H = SCR_H;
+  let statusDark = false;
+
+  if (P.mode === 'home') {
+    const g = x.createLinearGradient(0, 0, W * 0.4, H); g.addColorStop(0, '#0a5d57'); g.addColorStop(0.55, '#139c8f'); g.addColorStop(1, '#8ed6cc');
+    x.fillStyle = g; x.fillRect(0, 0, W, H);
+    txt(x, '09:41', W / 2, 400, { size: 150, weight: 300, color: '#fff', align: 'center' });
+    txt(x, 'Monday 7 December', W / 2, 460, { size: 32, weight: 500, color: 'rgba(255,255,255,.85)', align: 'center' });
+    rrect(x, W / 2 - 100, 700, 200, 200, 48); x.fillStyle = '#fff'; x.fill();
+    crossIcon(x, W / 2, 800, 62, '#fff', TEAL);
+    txt(x, 'Medical Card', W / 2, 950, { size: 34, weight: 650, color: '#fff', align: 'center' });
+    rrect(x, 70, 1190, W - 140, 96, 48); x.fillStyle = 'rgba(255,255,255,.18)'; x.fill();
+    txt(x, L.scanHint, W / 2, 1250, { size: 28, weight: 600, color: '#fff', align: 'center', maxW: W - 190 });
+  } else if (P.mode === 'scan') {
+    statusDark = false;
+    x.fillStyle = '#0d1413'; x.fillRect(0, 0, W, H);
+    // "camera image": a bit of the card with the QR code
+    x.save(); x.translate(W / 2, 760); x.rotate(-0.035);
+    const vg = x.createRadialGradient(0, 0, 50, 0, 0, 600); vg.addColorStop(0, '#f7f9f8'); vg.addColorStop(1, '#c9d2d0');
+    rrect(x, -330, -380, 660, 760, 30); x.fillStyle = vg; x.fill();
+    x.fillStyle = '#16a596'; x.fillRect(-330, -380, 660, 40);
+    x.drawImage(qrCanvas, -230, -230, 460, 460);
+    x.restore();
+    // vignette
+    const v = x.createRadialGradient(W / 2, 760, 250, W / 2, 760, 700); v.addColorStop(0, 'rgba(0,0,0,0)'); v.addColorStop(1, 'rgba(0,0,0,.7)');
+    x.fillStyle = v; x.fillRect(0, 0, W, H);
+    // corner brackets
+    x.strokeStyle = '#3ee0cf'; x.lineWidth = 10; x.lineCap = 'round';
+    const B = 280, L2 = 70, cx = W / 2, cy = 760;
+    for (const [sx, sy] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
+      x.beginPath(); x.moveTo(cx + sx * B, cy + sy * (B - L2)); x.lineTo(cx + sx * B, cy + sy * B); x.lineTo(cx + sx * (B - L2), cy + sy * B); x.stroke();
+    }
+    // sweeping scan line (triangle wave)
+    const tri = 1 - Math.abs(((P.scanT * 2.2) % 2) - 1);
+    const ly = cy - B + 20 + tri * (2 * B - 40);
+    const lg = x.createLinearGradient(0, ly - 60, 0, ly + 6); lg.addColorStop(0, 'rgba(62,224,207,0)'); lg.addColorStop(1, 'rgba(62,224,207,.55)');
+    x.fillStyle = lg; x.fillRect(cx - B + 10, ly - 60, 2 * B - 20, 66);
+    x.fillStyle = '#7ff5e8'; x.fillRect(cx - B + 10, ly, 2 * B - 20, 5);
+    const found = P.scanT > 0.88;
+    txt(x, found ? 'QR code detected ✓' : 'Scanning…', W / 2, 1180, { size: 36, weight: 700, color: found ? '#7ff5e8' : '#fff', align: 'center' });
+    txt(x, 'Demo pattern — opens the sample card', W / 2, 1230, { size: 24, color: 'rgba(255,255,255,.65)', align: 'center' });
+  } else {
+    // Digital card app
+    statusDark = false;
+    x.fillStyle = '#f2f6f5'; x.fillRect(0, 0, W, H);
+    const g = x.createLinearGradient(0, 0, W, 260); g.addColorStop(0, '#0b6f68'); g.addColorStop(1, '#16a596');
+    x.fillStyle = g; x.fillRect(0, 0, W, 252);
+    txt(x, L.appTitle, 40, 160, { size: 44, weight: 800, color: '#fff', maxW: W - 200 });
+    txt(x, 'Sample Student', 40, 210, { size: 30, weight: 500, color: 'rgba(255,255,255,.85)' });
+    rrect(x, W - 128, 122, 88, 50, 25); x.fillStyle = 'rgba(255,255,255,.2)'; x.fill();
+    txt(x, state.lang.toUpperCase(), W - 84, 157, { size: 26, weight: 750, color: '#fff', align: 'center' });
+
+    const card = (Y, Hh) => {
+      x.save(); x.shadowColor = 'rgba(20,60,55,.12)'; x.shadowBlur = 24; x.shadowOffsetY = 6;
+      rrect(x, 28, Y, W - 56, Hh, 28); x.fillStyle = '#fff'; x.fill(); x.restore();
+    };
+    card(282, 168);
+    txt(x, L.allergies, 64, 334, { size: 28, weight: 750, color: TEAL_D, maxW: W - 130 });
+    warnIcon(x, 64, 366, 46);
+    txt(x, L.penicillin, 128, 410, { size: 44, weight: 800, maxW: W - 200 });
+
+    card(470, 232);
+    txt(x, L.meds, 64, 522, { size: 28, weight: 750, color: TEAL_D, maxW: W - 130 });
+    txt(x, L.ingredient, 64, 568, { size: 23, color: MUTED, maxW: 380 });
+    txt(x, L.levo, 64, 614, { size: 37, weight: 800, maxW: 380 });
+    txt(x, L.dose, 480, 568, { size: 23, color: MUTED });
+    txt(x, '50 mcg', 480, 614, { size: 37, weight: 800 });
+    txt(x, 'TR: Levotiroksin · 50 mcg', 64, 666, { size: 23, color: MUTED });
+
+    card(722, 150);
+    txt(x, L.pregnancy, 64, 774, { size: 28, weight: 750, color: TEAL_D, maxW: W - 130 });
+    checkbox(x, 64, 796, 44, 0); txt(x, L.yes, 124, 830, { size: 32, weight: 650 });
+    checkbox(x, 330, 796, 44, 1); txt(x, L.no, 390, 830, { size: 32, weight: 650 });
+
+    txt(x, `${L.lastUpdated}: ${P.updatedOnce ? L.justNow : '01.09.2026'}`, W / 2, 930, { size: 24, color: MUTED, align: 'center', maxW: W - 80 });
+
+    // "Updated" toast
+    if (P.updatedFlash > 0.01) {
+      x.globalAlpha = Math.min(1, P.updatedFlash);
+      rrect(x, 120, 990, W - 240, 72, 36); x.fillStyle = '#d5efeb'; x.fill();
+      drawCheck(x, 150, 998, 56, 1, TEAL_D, 0.14);
+      txt(x, L.updated, W / 2 + 22, 1037, { size: 28, weight: 700, color: TEAL_D, align: 'center', maxW: W - 340 });
+      x.globalAlpha = 1;
+    }
+
+    // Update button
+    const [ux, uy, uw, uh] = PHONE_BTNS[0].rect, pulse = P.updatePulse;
+    rrect(x, ux, uy, uw, uh, 30); x.fillStyle = pulse > 0.01 ? '#13a294' : TEAL; x.fill();
+    txt(x, L.update, W / 2, uy + uh / 2 + 13, { size: 36, weight: 750, color: '#fff', align: 'center', maxW: uw - 60 });
+
+    // Import button (mock loader)
+    const [ix, iy, iw, ih] = PHONE_BTNS[1].rect;
+    rrect(x, ix, iy, iw, ih, 30); x.fillStyle = '#fff'; x.fill();
+    if (P.importing) {
+      x.save(); rrect(x, ix, iy, iw, ih, 30); x.clip();
+      x.fillStyle = '#d5efeb'; x.fillRect(ix, iy, iw * P.importP, ih); x.restore();
+      // spinner
+      const a = now / 160;
+      x.save(); x.lineWidth = 7; x.lineCap = 'round'; x.strokeStyle = TEAL;
+      x.beginPath(); x.arc(ix + 54, iy + ih / 2, 18, a, a + Math.PI * 1.4); x.stroke(); x.restore();
+      txt(x, L.importing, ix + 92, iy + ih / 2 + 9, { size: 25, weight: 650, color: TEAL_D, maxW: iw - 120 });
+    } else if (P.importDone) {
+      txt(x, L.importDone, W / 2, iy + ih / 2 + 9, { size: 25, weight: 650, color: TEAL_D, align: 'center', maxW: iw - 50 });
+    } else {
+      txt(x, L.import, W / 2, iy + ih / 2 + 9, { size: 26, weight: 650, color: TEAL_D, align: 'center', maxW: iw - 50 });
+    }
+    rrect(x, ix, iy, iw, ih, 30); x.lineWidth = 3; x.strokeStyle = TEAL; x.stroke();
+    txt(x, L.sample, W / 2, 1418, { size: 21, color: '#8aa09d', align: 'center', maxW: W - 80 });
+
+    // Scan-line reveal effect right after scanning
+    if (P.reveal < 1) {
+      const ry = P.reveal * H;
+      x.fillStyle = '#0d1413'; x.fillRect(0, ry, W, H - ry);
+      const rg = x.createLinearGradient(0, ry - 120, 0, ry); rg.addColorStop(0, 'rgba(62,224,207,0)'); rg.addColorStop(1, 'rgba(62,224,207,.6)');
+      x.fillStyle = rg; x.fillRect(0, ry - 120, W, 120);
+      x.fillStyle = '#9ffcf2'; x.fillRect(0, ry - 3, W, 6);
+    }
+  }
+
+  // Camera flash when the QR is detected
+  if (P.flash > 0.01) { x.fillStyle = `rgba(255,255,255,${P.flash})`; x.fillRect(0, 0, W, H); }
+  // Status bar + home indicator
+  const sc = statusDark ? INK : '#fff';
+  txt(x, '9:41', 66, 62, { size: 28, weight: 700, color: sc });
+  x.strokeStyle = sc; x.lineWidth = 3; rrect(x, W - 112, 40, 50, 26, 7); x.stroke();
+  x.fillStyle = sc; rrect(x, W - 107, 45, 34, 16, 4); x.fill(); x.fillRect(W - 58, 48, 4, 10);
+  rrect(x, W / 2 - 110, H - 30, 220, 9, 5); x.fillStyle = P.mode === 'card' ? 'rgba(23,48,46,.55)' : 'rgba(255,255,255,.7)'; x.fill();
+}
+
+/* =============================================================================
+   4. RENDERER, SCENE, CAMERA, LIGHTS
+   ========================================================================== */
+const container = document.getElementById('viewer');
+let renderer;
+try {
+  renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
+} catch (err) {
+  document.getElementById('loaderText').textContent = 'WebGL is not available in this browser, so the 3D viewer cannot start.';
+  document.querySelector('#loader .spin').style.display = 'none';
+  throw err;
+}
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));      // cap DPR at 2
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.NeutralToneMapping;
+renderer.toneMappingExposure = 1.0;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.VSMShadowMap;          // VSM allows blurred, soft shadow edges
+renderer.setClearColor(0x000000, 0);                                      // CSS gradient shows through
+const canvasEl = renderer.domElement;
+canvasEl.setAttribute('tabindex', '0');
+canvasEl.setAttribute('role', 'img');
+canvasEl.setAttribute('aria-label', '3D view of the Medical History Card and its digital phone version');
+canvasEl.setAttribute('aria-describedby', 'scene-desc');
+container.appendChild(canvasEl);
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(35, window.innerWidth / window.innerHeight, 0.1, 100);
+const maxAniso = renderer.capabilities.getMaxAnisotropy();
+
+// Lighting: hemisphere + one key directional (casts shadows) + one soft fill.
+const hemi = new THREE.HemisphereLight(0xffffff, 0xd9e4e2, 1.15);
+scene.add(hemi);
+const key = new THREE.DirectionalLight(0xffffff, 1.7);
+key.position.set(2.5, 10, 4.5);
+key.castShadow = true;
+key.shadow.mapSize.set(2048, 2048);
+Object.assign(key.shadow.camera, { left: -6, right: 6, top: 6, bottom: -6, near: 1, far: 30 });
+key.shadow.radius = 14; key.shadow.blurSamples = 20; key.shadow.bias = -0.0006;
+scene.add(key);
+const fill = new THREE.DirectionalLight(0xe6f4ff, 0.55);
+fill.position.set(-6, 2.5, 4);
+scene.add(fill);
+
+// Ground: invisible except for the shadows it receives.
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(40, 40), new THREE.ShadowMaterial({ opacity: 0.06 }));
+ground.rotation.x = -Math.PI / 2;
+ground.receiveShadow = true;
+scene.add(ground);
+
+// Everything on display sits in `stage`, which gently sways when idle.
+const stage = new THREE.Group();
+scene.add(stage);
+
+/* =============================================================================
+   5. GEOMETRY HELPERS
+   ========================================================================== */
+/** Append a rounded rectangle (centred at cx, cy) to a Shape or Path. */
+function rrPath(p, cx, cy, w, h, r) {
+  const x = cx - w / 2, y = cy - h / 2; r = Math.min(r, w / 2, h / 2);
+  p.moveTo(x + r, y); p.lineTo(x + w - r, y); p.absarc(x + w - r, y + r, r, -Math.PI / 2, 0, false);
+  p.lineTo(x + w, y + h - r); p.absarc(x + w - r, y + h - r, r, 0, Math.PI / 2, false);
+  p.lineTo(x + r, y + h); p.absarc(x + r, y + h - r, r, Math.PI / 2, Math.PI, false);
+  p.lineTo(x, y + r); p.absarc(x + r, y + r, r, Math.PI, Math.PI * 1.5, false);
+  return p;
+}
+const rrShape = (w, h, r, cx = 0, cy = 0) => rrPath(new THREE.Shape(), cx, cy, w, h, r);
+/** ShapeGeometry UVs equal raw x/y; remap them to 0..1 across the given rectangle. */
+function remapUV(geo, w, h) {
+  const pos = geo.attributes.position, uv = geo.attributes.uv;
+  for (let i = 0; i < uv.count; i++) uv.setXY(i, pos.getX(i) / w + 0.5, pos.getY(i) / h + 0.5);
+  uv.needsUpdate = true; return geo;
+}
+/** Outline ring around a rectangle — used for the glowing section highlight. */
+function ringGeometry(cx, cy, w, h, r, thick) {
+  const s = rrShape(w + thick, h + thick, r + thick / 2, cx, cy);
+  s.holes.push(rrPath(new THREE.Path(), cx, cy, Math.max(0.01, w - thick), Math.max(0.01, h - thick), Math.max(0.002, r - thick / 2)));
+  return new THREE.ShapeGeometry(s, 10);
+}
+function canvasTexture(canvas) {
+  const t = new THREE.CanvasTexture(canvas);
+  t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = maxAniso; return t;
+}
+
+/* =============================================================================
+   6. THE CARD  (cardRoot → cardTilt → flipper → layer groups)
+   ========================================================================== */
+const frontCanvas = makeCanvas(TEX_W, TEX_H), backCanvas = makeCanvas(TEX_W, TEX_H), qrCanvas = makeQRCanvas();
+drawFront(frontCanvas); drawBack(backCanvas);
+const frontTex = canvasTexture(frontCanvas), backTex = canvasTexture(backCanvas), qrTex = canvasTexture(qrCanvas);
+qrTex.magFilter = THREE.NearestFilter;
+
+const cardRoot = new THREE.Group(), cardTilt = new THREE.Group(), flipper = new THREE.Group();
+cardRoot.add(cardTilt); cardTilt.add(flipper); stage.add(cardRoot);
+
+const layers = {};   // name → { group, z (exploded offset), label }
+function addLayer(name, mesh, z, label, sub) {
+  const g = new THREE.Group(); g.add(mesh); flipper.add(g);
+  mesh.castShadow = true;
+  layers[name] = { group: g, z, label, sub };
+  return mesh;
+}
+const cardShape = rrShape(CARD_W, CARD_H, CARD_R);
+
+// Card base: matte white card stock
+const baseGeo = new THREE.ExtrudeGeometry(cardShape, { depth: CARD_T, bevelEnabled: false, curveSegments: 24 });
+baseGeo.translate(0, 0, -CARD_T / 2);
+const baseMesh = addLayer('base', new THREE.Mesh(baseGeo, new THREE.MeshStandardMaterial({ color: 0xf3f4f1, roughness: 0.92, metalness: 0 })),
+  0, 'Card base', 'matte white card stock');
+
+// Thin teal edge: a rim around the card, slightly proud of both faces
+const edgeShape = rrShape(CARD_W + 0.024, CARD_H + 0.024, CARD_R + 0.012);
+edgeShape.holes.push(rrPath(new THREE.Path(), 0, 0, CARD_W - 0.02, CARD_H - 0.02, CARD_R - 0.01));
+const edgeGeo = new THREE.ExtrudeGeometry(edgeShape, { depth: CARD_T + 0.006, bevelEnabled: false, curveSegments: 24 });
+edgeGeo.translate(0, 0, -(CARD_T + 0.006) / 2);
+const edgeMesh = addLayer('edge', new THREE.Mesh(edgeGeo, new THREE.MeshStandardMaterial({ color: 0x14958a, roughness: 0.55, metalness: 0.05 })),
+  0.36, 'Edge', 'thin teal rim');
+
+// Printed layers (front: Turkish pharmacist side, back: student side)
+const printGeo = remapUV(new THREE.ShapeGeometry(cardShape, 24), CARD_W, CARD_H);
+const frontPrint = new THREE.Mesh(printGeo, new THREE.MeshStandardMaterial({ map: frontTex, roughness: 0.78, metalness: 0 }));
+frontPrint.position.z = CARD_T / 2 + 0.0015;
+addLayer('front', frontPrint, 0.72, 'Printed layer · front', 'Turkish, for the pharmacist');
+const backPrint = new THREE.Mesh(printGeo, new THREE.MeshStandardMaterial({ map: backTex, roughness: 0.78, metalness: 0 }));
+backPrint.rotation.y = Math.PI;
+backPrint.position.z = -(CARD_T / 2 + 0.0015);
+addLayer('back', backPrint, -0.42, 'Printed layer · back', 'student side + reply strip');
+
+// QR code: its own layer on top of the front print
+const [qrX, qrY] = pxToCard(QR_PX.cx, QR_PX.cy), qrSize = QR_PX.size / TEX_W * CARD_W;
+const qrMesh = new THREE.Mesh(new THREE.PlaneGeometry(qrSize, qrSize), new THREE.MeshStandardMaterial({ map: qrTex, roughness: 0.6 }));
+qrMesh.position.set(qrX, qrY, CARD_T / 2 + 0.0035);
+addLayer('qr', qrMesh, 1.08, 'QR code', 'opens the digital card');
+
+/* =============================================================================
+   7. THE PHONE (generic rounded rectangle, no brand)
+   ========================================================================== */
+const phoneCanvas = makeCanvas(SCR_W, SCR_H);
+drawPhone(phoneCanvas, 0, qrCanvas);
+const phoneTex = canvasTexture(phoneCanvas);
+
+const phoneRoot = new THREE.Group();
+stage.add(phoneRoot);
+const bodyGeo = new THREE.ExtrudeGeometry(rrShape(PHONE_W - 0.06, PHONE_H - 0.06, 0.19),
+  { depth: 0.1, bevelEnabled: true, bevelThickness: 0.03, bevelSize: 0.03, bevelSegments: 5, curveSegments: 24 });
+bodyGeo.translate(0, 0, -0.05);
+const phoneBody = new THREE.Mesh(bodyGeo, new THREE.MeshStandardMaterial({ color: 0x3a4043, roughness: 0.38, metalness: 0.35 }));
+phoneBody.castShadow = true;
+phoneRoot.add(phoneBody);
+// Black glass bezel
+const bezel = new THREE.Mesh(new THREE.ShapeGeometry(rrShape(PHONE_W - 0.05, PHONE_H - 0.05, 0.2), 24),
+  new THREE.MeshPhysicalMaterial({ color: 0x07090a, roughness: 0.15, clearcoat: 0.4 }));
+bezel.position.z = 0.0812;
+phoneRoot.add(bezel);
+// Screen: emissive canvas texture with a faint clearcoat for glassy highlights
+const screenMesh = new THREE.Mesh(remapUV(new THREE.ShapeGeometry(rrShape(SCREEN_W, SCREEN_H, SCREEN_R), 24), SCREEN_W, SCREEN_H),
+  new THREE.MeshPhysicalMaterial({ color: 0x000000, emissive: 0xffffff, emissiveMap: phoneTex, emissiveIntensity: 0.96,
+    roughness: 0.25, metalness: 0, clearcoat: 0.3, clearcoatRoughness: 0.08 }));
+screenMesh.position.z = 0.082;
+phoneRoot.add(screenMesh);
+// Camera pill on the screen, side buttons, rear camera bump
+const pill = new THREE.Mesh(new THREE.ShapeGeometry(rrShape(0.32, 0.085, 0.0425), 12), new THREE.MeshBasicMaterial({ color: 0x050607 }));
+pill.position.set(0, SCREEN_H / 2 - 0.1, 0.0828);
+phoneRoot.add(pill);
+const sideMat = new THREE.MeshStandardMaterial({ color: 0x2d3235, roughness: 0.4, metalness: 0.4 });
+const btnGeo = new THREE.BoxGeometry(0.022, 1, 0.05);
+for (const [y, h, side] of [[0.75, 0.32, 1], [0.95, 0.14, -1], [0.62, 0.24, -1], [0.33, 0.24, -1]]) {
+  const b = new THREE.Mesh(btnGeo, sideMat); b.scale.y = h; b.position.set(side * (PHONE_W / 2 + 0.006), y, 0); phoneRoot.add(b);
+}
+const bump = new THREE.Mesh(new THREE.ExtrudeGeometry(rrShape(0.5, 0.5, 0.12), { depth: 0.025, bevelEnabled: false, curveSegments: 12 }), sideMat);
+bump.position.set(0.37, 1.09, -0.105); phoneRoot.add(bump);
+const lensGeo = new THREE.CylinderGeometry(0.075, 0.075, 0.02, 24);
+const lensMat = new THREE.MeshPhysicalMaterial({ color: 0x0b0d0e, roughness: 0.1, clearcoat: 1 });
+for (const [lx, ly] of [[0.27, 1.19], [0.27, 0.99], [0.47, 1.09]]) {
+  const l = new THREE.Mesh(lensGeo, lensMat); l.rotation.x = Math.PI / 2; l.position.set(lx, ly, -0.115); phoneRoot.add(l);
+}
+
+/* ---------- Soft contact shadows (radial gradient blobs) ---------- */
+const blobCanvas = makeCanvas(256, 256);
+{ const x = blobCanvas.getContext('2d'), g = x.createRadialGradient(128, 128, 0, 128, 128, 128);
+  g.addColorStop(0, 'rgba(20,40,38,0.42)'); g.addColorStop(0.5, 'rgba(20,40,38,0.16)'); g.addColorStop(1, 'rgba(20,40,38,0)');
+  x.fillStyle = g; x.fillRect(0, 0, 256, 256); }
+const blobTex = canvasTexture(blobCanvas);
+const blobGeo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
+const makeBlob = () => { const m = new THREE.Mesh(blobGeo, new THREE.MeshBasicMaterial({ map: blobTex, transparent: true, depthWrite: false })); m.renderOrder = -1; stage.add(m); return m; };
+const cardBlob = makeBlob(), phoneBlob = makeBlob();
+
+/* =============================================================================
+   8. LAYOUT + CAMERA FRAMING (responsive)
+   ========================================================================== */
+let layout;
+const camDir = new THREE.Vector3(0, 0.17, 1).normalize();
+let fitDistance = 10;
+function computeLayout() {
+  const portrait = window.innerWidth / window.innerHeight < 0.85;
+  return portrait
+    ? { portrait, card: new THREE.Vector3(0, 1.25, 0), phone: new THREE.Vector3(0, -1.5, 0.1), phoneRotY: -0.14, phoneScale: 0.78,
+        box: { w: 3.75, h: 5.2, cy: -0.1 }, groundY: -3.0, vFrac: 0.62, hFrac: 0.92 }
+    : { portrait, card: new THREE.Vector3(-1.0, 0.15, 0), phone: new THREE.Vector3(2.15, 0, 0.25), phoneRotY: -0.32, phoneScale: 1,
+        box: { w: 6.0, h: 3.4, cy: 0.05 }, groundY: -2.0, vFrac: 0.8, hFrac: 0.96 };
+}
+function framingDistance() {
+  const tv = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)), th = tv * camera.aspect;
+  return Math.max(layout.box.h / (2 * tv * layout.vFrac), layout.box.w / (2 * th * layout.hFrac));
+}
+const defaultTarget = () => new THREE.Vector3(0, layout.box.cy, 0);
+const defaultCamPos = () => defaultTarget().add(camDir.clone().multiplyScalar(fitDistance));
+function applyLayout(resetCamera) {
+  const prev = layout;
+  layout = computeLayout();
+  fitDistance = framingDistance();
+  ground.position.y = layout.groundY;
+  controls.minDistance = fitDistance * 0.55;
+  controls.maxDistance = fitDistance * 1.5;
+  if (resetCamera || !prev || prev.portrait !== layout.portrait) {
+    controls.target.copy(defaultTarget()); camera.position.copy(defaultCamPos());
+  } else {
+    // keep the user's viewing direction, refit the distance
+    const dir = camera.position.clone().sub(controls.target).normalize();
+    controls.target.copy(defaultTarget()); camera.position.copy(controls.target).addScaledVector(dir, fitDistance);
+  }
+  controls.update();
+}
+
+/* =============================================================================
+   9. ORBIT CONTROLS
+   ========================================================================== */
+const controls = new OrbitControls(camera, canvasEl);
+controls.enableDamping = true;
+controls.dampingFactor = 0.08;
+controls.enablePan = false;
+controls.rotateSpeed = 0.7;
+controls.zoomSpeed = 0.8;
+controls.minPolarAngle = Math.PI / 2 - 0.7;   // limit the vertical angle
+controls.maxPolarAngle = Math.PI / 2 + 0.12;
+let lastInteract = -1e9, pointerIsDown = false;
+const markInteract = () => { lastInteract = performance.now(); };
+controls.addEventListener('start', () => { markInteract(); pointerIsDown = true; });
+controls.addEventListener('end', () => { markInteract(); pointerIsDown = false; });
+applyLayout(true);
+
+/* =============================================================================
+   10. PICKING (raycasting into canvas-pixel regions)
+   ========================================================================== */
+const SURF = {
+  front: { mesh: frontPrint, w: CARD_W, h: CARD_H, pw: TEX_W, ph: TEX_H },
+  back:  { mesh: backPrint,  w: CARD_W, h: CARD_H, pw: TEX_W, ph: TEX_H },
+  phone: { mesh: screenMesh, w: SCREEN_W, h: SCREEN_H, pw: SCR_W, ph: SCR_H },
+};
+const inRect = (px, py, [X, Y, W, H]) => px >= X && px <= X + W && py >= Y && py <= Y + H;
+function regionAt(surface, px, py) {
+  if (surface === 'back') {
+    for (let i = 0; i < LANG_ORDER.length; i++) if (inRect(px, py, CHIP(i))) return { surface, kind: 'chip', lang: LANG_ORDER[i], id: 'back.lang', rect: BACK_REGIONS[0].rect };
+    for (let i = 0; i < TICK_ITEMS.length; i++) if (inRect(px, py, TICK(i))) return { surface, kind: 'tick', index: i, id: 'back.reply', rect: BACK_REGIONS[6].rect };
+  }
+  if (surface === 'phone') {
+    if (state.phone.mode !== 'card' || state.phone.reveal < 1) return null;
+    const b = PHONE_BTNS.find(b => inRect(px, py, b.rect));
+    return b ? { surface, kind: 'button', id: b.id, rect: b.rect } : null;
+  }
+  const list = surface === 'front' ? FRONT_REGIONS : BACK_REGIONS;
+  const r = list.find(r => inRect(px, py, r.rect));
+  return r ? { surface, kind: 'section', id: r.id, rect: r.rect } : null;
+}
+const raycaster = new THREE.Raycaster(), ndc = new THREE.Vector2();
+const pickables = [frontPrint, backPrint, qrMesh, baseMesh, edgeMesh, screenMesh, phoneBody, bezel];
+function pick(clientX, clientY) {
+  const rect = canvasEl.getBoundingClientRect();
+  ndc.set(((clientX - rect.left) / rect.width) * 2 - 1, -((clientY - rect.top) / rect.height) * 2 + 1);
+  raycaster.setFromCamera(ndc, camera);
+  const hit = raycaster.intersectObjects(pickables, false)[0];
+  if (!hit) return null;
+  const o = hit.object;
+  if (o === qrMesh) return { surface: 'front', region: { surface: 'front', kind: 'section', id: 'front.qr', rect: FRONT_REGIONS[5].rect } };
+  const surface = o === frontPrint ? 'front' : o === backPrint ? 'back' : o === screenMesh ? 'phone'
+    : (o === phoneBody || o === bezel) ? 'phone-body' : 'card-edge';
+  if (!SURF[surface] || !hit.uv) return { surface, region: null };
+  const s = SURF[surface];
+  return { surface, region: regionAt(surface, hit.uv.x * s.pw, (1 - hit.uv.y) * s.ph) };
+}
+
+/* =============================================================================
+   11. HIGHLIGHT OUTLINES + FLOATING LABELS
+   ========================================================================== */
+const outlineCache = new Map();
+const outlineMatCrisp = new THREE.MeshBasicMaterial({ color: 0x12b3a2, transparent: true, depthWrite: false, toneMapped: false });
+const outlineMatGlow = new THREE.MeshBasicMaterial({ color: 0x2dd4bf, transparent: true, opacity: 0.3, depthWrite: false, toneMapped: false });
+function getOutline(surface, rect) {
+  const key = surface + ':' + rect.join(',');
+  if (outlineCache.has(key)) return outlineCache.get(key);
+  const s = SURF[surface], [px, py, pw, ph] = rect;
+  const w = pw / s.pw * s.w, h = ph / s.ph * s.h;
+  const cx = ((px + pw / 2) / s.pw - 0.5) * s.w, cy = (0.5 - (py + ph / 2) / s.ph) * s.h;
+  const scale = surface === 'phone' ? 0.8 : 1;
+  const g = new THREE.Group();
+  const glow = new THREE.Mesh(ringGeometry(cx, cy, w, h, 0.045, 0.05 * scale), outlineMatGlow);
+  const crisp = new THREE.Mesh(ringGeometry(cx, cy, w, h, 0.04, 0.012 * scale), outlineMatCrisp);
+  glow.renderOrder = crisp.renderOrder = 3;
+  g.add(glow, crisp); g.position.z = 0.0032; g.visible = false;
+  s.mesh.add(g); outlineCache.set(key, g);
+  return g;
+}
+let activeOutline = null;
+const tipEl = document.getElementById('tip');
+function setHover(region) {
+  const same = region && state.hover && region.surface === state.hover.surface && region.id === state.hover.id;
+  if (same) return;
+  state.hover = region;
+  if (activeOutline) { activeOutline.visible = false; activeOutline = null; }
+  if (!region) { tipEl.classList.remove('show'); return; }
+  activeOutline = getOutline(region.surface, region.rect);
+  activeOutline.visible = true;
+  const [t, d] = TIPS[region.id] || [region.id, ''];
+  tipEl.querySelector('strong').textContent = t;
+  tipEl.querySelector('span').textContent = d;
+  tipEl.classList.add('show');
+}
+const tmpV = new THREE.Vector3();
+function toScreen(obj, lx, ly, lz) {
+  tmpV.set(lx, ly, lz); obj.localToWorld(tmpV); tmpV.project(camera);
+  return [(tmpV.x * 0.5 + 0.5) * window.innerWidth, (-tmpV.y * 0.5 + 0.5) * window.innerHeight, tmpV.z];
+}
+function updateTip() {
+  if (!state.hover) return;
+  const r = state.hover, s = SURF[r.surface], [px, py, pw] = r.rect;
+  const lx = ((px + pw / 2) / s.pw - 0.5) * s.w, ly = (0.5 - py / s.ph) * s.h;
+  const [sx, sy] = toScreen(s.mesh, lx, ly, 0.01);
+  const w = tipEl.offsetWidth, h = tipEl.offsetHeight;
+  const left = Math.min(Math.max(8, sx - w / 2), window.innerWidth - w - 8);
+  const top = Math.max(8, sy - h - 14);
+  tipEl.style.setProperty('--arrow', `${Math.min(Math.max(14, sx - left), w - 14)}px`);
+  tipEl.style.transform = `translate(${left}px, ${top}px)`;
+}
+
+// Exploded-view labels (HTML overlays anchored to each layer)
+const labelsEl = document.getElementById('labels');
+const LABEL_ORDER = ['qr', 'front', 'edge', 'base', 'back'];
+for (const name of LABEL_ORDER) {
+  const el = document.createElement('div'); el.className = 'xlabel';
+  el.innerHTML = `${layers[name].label}<small>${layers[name].sub}</small>`;
+  labelsEl.appendChild(el); layers[name].el = el;
+}
+function updateLabels() {
+  const ex = anim.explode;
+  for (const name of LABEL_ORDER) {
+    const L = layers[name], el = L.el;
+    if (ex < 0.02) { if (el.style.opacity !== '0') el.style.opacity = '0'; continue; }
+    const ly = name === 'qr' ? qrY : 0;
+    // anchor on the right-hand edge of each layer; labels sit to the right of the stack
+    const [sx, sy] = toScreen(L.group, CARD_W / 2 + 0.04, ly, name === 'qr' ? 0.02 : 0);
+    const w = el.offsetWidth;
+    const left = Math.max(8, Math.min(sx + 6, window.innerWidth - w - 8));
+    el.style.transform = `translate(${left}px, ${sy - 13}px)`;
+    el.style.opacity = String(Math.max(0, (ex - 0.5) * 2));
+  }
+}
+
+/* =============================================================================
+   12. ACTIONS: flip, explode, scan, ticks, language, phone buttons, reset
+   ========================================================================== */
+const liveEl = document.getElementById('live');
+const announce = msg => { liveEl.textContent = ''; setTimeout(() => { liveEl.textContent = msg; }, 30); };
+const btnFlip = document.getElementById('btnFlip'), btnScan = document.getElementById('btnScan');
+const btnExplode = document.getElementById('btnExplode'), btnReset = document.getElementById('btnReset');
+const langSel = document.getElementById('lang');
+let backDirtyUntil = 0, phoneDirtyUntil = 0, backDirty = false, phoneDirty = false;
+
+function updateFlipButton() {
+  btnFlip.setAttribute('aria-label', state.flipped ? 'Flip card to front' : 'Flip card to back');
+  btnFlip.disabled = state.exploded || state.busy;
+  btnExplode.disabled = state.busy;
+  btnScan.disabled = state.busy;
+}
+function flipCard(toBack = !state.flipped) {
+  if (state.exploded || state.busy && toBack) return Promise.resolve();
+  state.flipped = toBack;
+  setHover(null); updateFlipButton();
+  announce(state.flipped ? 'Card flipped: back, student side and pharmacist reply strip.' : 'Card flipped: front, Turkish pharmacist side.');
+  return tween(anim, 'flip', state.flipped ? 1 : 0, 0.8);
+}
+async function toggleExplode(on = !state.exploded) {
+  if (state.busy) return;
+  state.exploded = on;
+  btnExplode.setAttribute('aria-pressed', String(on));
+  setHover(null);
+  if (on && state.flipped) { state.flipped = false; tween(anim, 'flip', 0, 0.6); }
+  updateFlipButton();
+  announce(on ? 'Exploded view: back print, card base, teal edge, front print and QR layer separated.' : 'Layers back together.');
+  await tween(anim, 'explode', on ? 1 : 0, 1.0);
+}
+function toggleTick(i) {
+  state.ticks[i] = !state.ticks[i];
+  tween(tickAnim, i, state.ticks[i] ? 1 : 0, state.ticks[i] ? 0.38 : 0.2, state.ticks[i] ? ease.outCubic : ease.linear);
+  backDirtyUntil = performance.now() + 450;
+  announce(`${TICK_ITEMS[i][1]} ${state.ticks[i] ? 'ticked' : 'unticked'}.`);
+}
+function setLang(code) {
+  if (!I18N[code]) return;
+  state.lang = code; langSel.value = code;
+  backDirty = phoneDirty = true;
+  announce(`Student-side language: ${I18N[code].langName}.`);
+}
+async function scanQR() {
+  if (state.busy) return;
+  state.busy = true; updateFlipButton(); setHover(null); markInteract();
+  if (state.exploded) { state.busy = false; await toggleExplode(false); state.busy = true; updateFlipButton(); }
+  if (state.flipped) { state.busy = false; await flipCard(false); state.busy = true; updateFlipButton(); }
+  const P = state.phone;
+  announce('Scanning the QR code with the phone.');
+  P.mode = 'scan'; P.scanT = 0; P.reveal = 1;
+  phoneDirtyUntil = Infinity;
+  await tween(anim, 'phone', 1, 1.0);
+  await tween(P, 'scanT', 1, 1.5, ease.linear);
+  P.flash = 0.9; tween(P, 'flash', 0, 0.45, ease.outCubic);
+  P.mode = 'card'; P.reveal = 0;
+  await tween(P, 'reveal', 1, 0.75, ease.inOutCubic);
+  await tween(anim, 'phone', 0, 1.0);
+  phoneDirtyUntil = performance.now() + 100;
+  state.busy = false; updateFlipButton();
+  announce('The phone now shows the digital card, with Update and Import buttons.');
+}
+async function phoneAction(id) {
+  const P = state.phone;
+  if (id === 'phone.update') {
+    P.updatedOnce = true; P.updatePulse = 1; P.updatedFlash = 1;
+    tween(P, 'updatePulse', 0, 0.5, ease.outCubic);
+    tween(P, 'updatedFlash', 0, 2.4, p => (p < 0.75 ? 0 : (p - 0.75) / 0.25));
+    phoneDirtyUntil = performance.now() + 2500;
+    announce('Digital card updated (demo).');
+  } else if (id === 'phone.import' && !P.importing) {
+    P.importing = true; P.importDone = false; P.importP = 0;
+    phoneDirtyUntil = Infinity;
+    announce('Mock import started. No data is requested.');
+    await tween(P, 'importP', 1, 2.4, ease.inOutCubic);
+    P.importing = false; P.importDone = true;
+    phoneDirtyUntil = performance.now() + 100;
+    announce('Demo only: nothing was imported.');
+    await wait(2600);
+    P.importDone = false; phoneDirty = true;
+  }
+}
+function resetView() {
+  markInteract();
+  swayPhase = 0; swayAmp = 0;
+  if (!state.busy) { if (state.exploded) toggleExplode(false); else if (state.flipped) flipCard(false); }
+  setHover(null);
+  const from = camera.position.clone(), to = defaultCamPos(), t0 = controls.target.clone(), t1 = defaultTarget();
+  const c = { p: 0 };
+  tween(c, 'p', 1, 0.9, ease.inOutCubic, p => { camera.position.lerpVectors(from, to, p); controls.target.lerpVectors(t0, t1, p); });
+  announce('View reset.');
+}
+
+btnFlip.addEventListener('click', () => { markInteract(); flipCard(); });
+btnScan.addEventListener('click', scanQR);
+btnExplode.addEventListener('click', () => { markInteract(); toggleExplode(); });
+btnReset.addEventListener('click', resetView);
+langSel.addEventListener('change', e => setLang(e.target.value));
+
+/* ---------- Pointer: hover (mouse) and tap/click (mouse + touch) ---------- */
+let downInfo = null;
+canvasEl.addEventListener('pointerdown', e => { markInteract(); downInfo = { x: e.clientX, y: e.clientY, t: performance.now() }; });
+canvasEl.addEventListener('pointerup', e => {
+  if (!downInfo) return;
+  const moved = Math.hypot(e.clientX - downInfo.x, e.clientY - downInfo.y), dt = performance.now() - downInfo.t;
+  downInfo = null;
+  if (moved < 7 && dt < 600) onTap(e);
+});
+canvasEl.addEventListener('pointermove', e => {
+  if (e.pointerType !== 'mouse' || pointerIsDown) return;
+  const hit = pick(e.clientX, e.clientY);
+  const overCard = hit && hit.surface !== 'phone-body' && !(hit.surface === 'phone' && !hit.region);
+  canvasEl.style.cursor = (overCard && !state.exploded) || (hit && hit.surface === 'phone' && state.phone.mode === 'home') ? 'pointer' : 'grab';
+  setHover(!state.exploded && hit && hit.region && anim.flip % 1 === 0 ? hit.region : null);
+});
+canvasEl.addEventListener('pointerleave', () => setHover(null));
+
+function onTap(e) {
+  const hit = pick(e.clientX, e.clientY), touch = e.pointerType !== 'mouse';
+  if (!hit) { if (touch) setHover(null); return; }
+  if (hit.surface === 'phone' || hit.surface === 'phone-body') {
+    const r = hit.region;
+    if (r && r.kind === 'button') { if (touch) setHover(r); phoneAction(r.id); }
+    else if (state.phone.mode === 'home') scanQR();
+    return;
+  }
+  if (state.exploded) return;
+  const r = hit.region;
+  if (r && r.kind === 'tick') { toggleTick(r.index); if (touch) setHover(r); return; }
+  if (r && r.kind === 'chip') { setLang(r.lang); return; }
+  // On touch, the first tap on a section shows its label; tapping it again flips the card.
+  if (touch && r && !(state.hover && state.hover.surface === r.surface && state.hover.id === r.id)) { setHover(r); return; }
+  flipCard();
+}
+
+/* ---------- Keyboard ---------- */
+const keyRot = { az: 0, pol: 0 };
+window.addEventListener('keydown', e => {
+  const tag = (document.activeElement && document.activeElement.tagName) || '';
+  if (tag === 'SELECT' || tag === 'INPUT' || tag === 'TEXTAREA' || e.metaKey || e.ctrlKey || e.altKey) return;
+  const onButton = tag === 'BUTTON' || tag === 'SUMMARY';
+  let handled = true;
+  switch (e.key) {
+    case 'ArrowLeft': keyRot.az -= 0.25; break;
+    case 'ArrowRight': keyRot.az += 0.25; break;
+    case 'ArrowUp': keyRot.pol -= 0.15; break;
+    case 'ArrowDown': keyRot.pol += 0.15; break;
+    case ' ': case 'Spacebar': if (onButton) { handled = false; break; } flipCard(); break;
+    case 'f': case 'F': flipCard(); break;
+    case 'e': case 'E': toggleExplode(); break;
+    case 'q': case 'Q': scanQR(); break;
+    case 'r': case 'R': resetView(); break;
+    case '+': case '=': zoomBy(0.88); break;
+    case '-': case '_': zoomBy(1 / 0.88); break;
+    case 'Escape': setHover(null); document.getElementById('help').open = false; break;
+    default: handled = false;
+  }
+  if (handled) { e.preventDefault(); markInteract(); }
+});
+function zoomBy(f) {
+  const off = camera.position.clone().sub(controls.target);
+  const d = THREE.MathUtils.clamp(off.length() * f, controls.minDistance, controls.maxDistance);
+  const from = camera.position.clone(), to = controls.target.clone().addScaledVector(off.normalize(), d), c = { p: 0 };
+  tween(c, 'p', 1, 0.3, ease.outCubic, p => camera.position.lerpVectors(from, to, p));
+}
+const sph = new THREE.Spherical();
+function applyKeyRotation(dt) {
+  if (Math.abs(keyRot.az) < 1e-4 && Math.abs(keyRot.pol) < 1e-4) return;
+  const k = Math.min(1, dt * 8), da = keyRot.az * k, dp = keyRot.pol * k;
+  keyRot.az -= da; keyRot.pol -= dp;
+  const off = camera.position.clone().sub(controls.target);
+  sph.setFromVector3(off);
+  sph.theta -= da;
+  sph.phi = THREE.MathUtils.clamp(sph.phi + dp, controls.minPolarAngle, controls.maxPolarAngle);
+  camera.position.copy(controls.target).add(off.setFromSpherical(sph));
+  markInteract();
+}
+
+/* ---------- Resize ---------- */
+function onResize() {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  applyLayout(false);
+}
+window.addEventListener('resize', onResize);
+
+/* =============================================================================
+   13. RENDER LOOP
+   ========================================================================== */
+let swayPhase = 0, swayAmp = 0, last = performance.now(), firstFrame = true;
+const scanPose = new THREE.Vector3(), tmpPos = new THREE.Vector3();
+function loop() {
+  const now = performance.now(), dt = Math.min(0.05, (now - last) / 1000), t = now / 1000;
+  last = now;
+  updateTweens(now);
+  applyKeyRotation(dt);
+
+  // Idle sway ("auto-rotate"): eases in after 3.5 s without interaction, stops while interacting.
+  const idle = now - lastInteract > 3500 && !pointerIsDown && !state.busy && !state.hover;
+  swayAmp += ((idle ? 1 : 0) - swayAmp) * Math.min(1, dt * 1.2);
+  swayPhase += dt * 0.3 * swayAmp * MOTION;
+  stage.rotation.y = 0.32 * Math.sin(swayPhase);
+
+  // Card: idle float, flip, exploded tilt + layer separation
+  const ex = anim.explode, fl = anim.flip;
+  cardRoot.position.copy(layout.card);
+  if (layout.portrait) cardRoot.position.x -= 0.5 * ex;          // make room for labels on narrow screens
+  cardRoot.position.y += Math.sin(t * 1.1) * 0.05 * MOTION * (1 - ex * 0.6) - ex * 0.6;
+  cardRoot.position.z += Math.sin(fl * Math.PI) * 0.35;
+  cardRoot.rotation.z = Math.sin(t * 0.7) * 0.015 * MOTION;
+  cardTilt.rotation.x = -1.0 * ex;
+  cardTilt.rotation.y = 0.28 * ex;
+  cardTilt.scale.setScalar(1 - (layout.portrait ? 0.3 : 0.12) * ex);
+  flipper.rotation.y = fl * Math.PI;
+  for (const name in layers) layers[name].group.position.z = layers[name].z * ex;
+
+  // Phone: rest pose beside the card ↔ scan pose in front of the QR code
+  const pp = anim.phone, s = layout.phoneScale;
+  scanPose.copy(layout.card).add(tmpPos.set(qrX * (layout.portrait ? 0.7 : 1), qrY - 0.05, 1.45));
+  phoneRoot.position.lerpVectors(layout.phone, scanPose, pp);
+  // in exploded view the phone steps back so the layer labels have room
+  phoneRoot.position.x += (layout.portrait ? 0 : 0.9) * ex;
+  phoneRoot.position.z -= (layout.portrait ? 2.5 : 1.6) * ex;
+  phoneRoot.position.z += Math.sin(pp * Math.PI) * 0.7;
+  phoneRoot.position.y += Math.sin(t * 1.25 + 1.3) * 0.05 * MOTION * (1 - pp);
+  phoneRoot.rotation.set(-0.04 * pp, THREE.MathUtils.lerp(layout.phoneRotY, 0, pp), Math.sin(t * 0.6 + 2) * 0.012 * MOTION * (1 - pp));
+  phoneRoot.scale.setScalar(s * (1 - 0.12 * pp));
+
+  // Contact shadows follow the objects
+  const gy = layout.groundY + 0.004;
+  const cardLift = cardRoot.position.y - CARD_H / 2 - layout.groundY;
+  cardBlob.position.set(layout.card.x, gy, layout.card.z + 0.1 * ex);
+  cardBlob.scale.set(CARD_W * (1.15 + 0.1 * ex), 1, 0.75 + 1.4 * ex);
+  cardBlob.material.opacity = THREE.MathUtils.clamp(1.1 - cardLift * 0.25, 0.35, 1);
+  phoneBlob.position.set(phoneRoot.position.x, gy, phoneRoot.position.z);
+  phoneBlob.scale.set(1.7 * s, 1, 0.7 * s);
+  phoneBlob.material.opacity = 0.9 * (1 - 0.6 * pp);
+
+  // Pulsing glow on the highlighted section
+  outlineMatGlow.opacity = 0.2 + 0.14 * Math.sin(t * 4);
+
+  // Re-draw dynamic textures only when something changed or is animating
+  if (backDirty || now < backDirtyUntil) { drawBack(backCanvas); backTex.needsUpdate = true; backDirty = false; }
+  if (phoneDirty || now < phoneDirtyUntil || state.phone.flash > 0.01) {
+    drawPhone(phoneCanvas, now, qrCanvas); phoneTex.needsUpdate = true; phoneDirty = false;
+  }
+
+  controls.update();
+  renderer.render(scene, camera);
+  updateTip();
+  updateLabels();
+
+  if (firstFrame) {
+    firstFrame = false; window.__viewerReady = true;
+    const loader = document.getElementById('loader');
+    loader.classList.add('hide');
+    setTimeout(() => { loader.style.display = 'none'; }, 450);
+    if (window.innerWidth > 1280 && window.innerHeight > 700) document.getElementById('help').open = true;
+  }
+}
+updateFlipButton();
+renderer.setAnimationLoop(loop);
+
+/* =============================================================================
+   14. CLEAN-UP: dispose GPU resources when the page goes away
+   ========================================================================== */
+function disposeAll() {
+  renderer.setAnimationLoop(null);
+  const textures = new Set(), materials = new Set(), geometries = new Set();
+  scene.traverse(o => {
+    if (o.geometry) geometries.add(o.geometry);
+    if (o.material) [].concat(o.material).forEach(m => materials.add(m));
+  });
+  materials.forEach(m => { for (const k in m) if (m[k] && m[k].isTexture) textures.add(m[k]); });
+  geometries.forEach(g => g.dispose());
+  materials.forEach(m => m.dispose());
+  textures.forEach(t => t.dispose());
+  controls.dispose();
+  renderer.dispose();
+}
+window.addEventListener('pagehide', e => { if (!e.persisted) disposeAll(); });
+
+// Small debug/testing hook (used by automated screenshots; harmless for users).
+window.__viewer = { flipCard, toggleExplode, scanQR, setLang, resetView, toggleTick, phoneAction, state };
+</script>
+</body>
+</html>
